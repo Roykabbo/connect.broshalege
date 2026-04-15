@@ -1,0 +1,820 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USERS & AUTHENTICATION
+// ============================================
+
+model User {
+  id                    String    @id @default(uuid())
+  email                 String    @unique
+  password_hash         String
+  full_name             String
+  profile_picture       String?
+  bio                   String?   @db.Text
+  phone_number          String?
+  date_of_birth         DateTime?
+  location              String?
+  is_email_verified     Boolean   @default(false)
+  email_verified_at     DateTime?
+  account_type          AccountType
+  is_active             Boolean   @default(true)
+  last_login_at         DateTime?
+  failed_login_attempts Int       @default(0)
+  locked_until          DateTime?
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
+
+  // Relations
+  memberships               InstitutionMembership[]
+  posts_authored            Post[]                  @relation("PostAuthor")
+  comments                  Comment[]
+  votes                     Vote[]
+  messages_sent             Message[]               @relation("MessageSender")
+  messages_received         Message[]               @relation("MessageReceiver")
+  conversations_1           Conversation[]          @relation("Participant1")
+  conversations_2           Conversation[]          @relation("Participant2")
+  notifications             Notification[]
+  work_experiences          WorkExperience[]
+  admin_of_institutions     Institution[]           @relation("InstitutionAdmin")
+  blocked_users             UserBlock[]             @relation("Blocker")
+  blocked_by_users          UserBlock[]             @relation("Blocked")
+  refresh_tokens            RefreshToken[]
+  group_memberships         GroupMember[]
+  cr_of_groups              Group[]                 @relation("GroupCR")
+  calendar_events_created   CalendarEvent[]         @relation("EventCreator")
+  group_posts               GroupPost[]
+  group_comments            GroupComment[]
+  group_post_likes          GroupPostLike[]
+  cr_lounge_messages        CRLoungeMessage[]
+  push_subscriptions        PushSubscription[]
+
+  @@index([email])
+  @@index([created_at])
+  @@map("users")
+}
+
+enum AccountType {
+  STUDENT
+  INSTITUTION
+  ADMIN
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  user_id    String
+  token_hash String   @unique
+  expires_at DateTime
+  created_at DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([token_hash])
+  @@map("refresh_tokens")
+}
+
+model EmailVerification {
+  id         String   @id @default(uuid())
+  email      String   @unique
+  token      String   @unique
+  expires_at DateTime
+  created_at DateTime @default(now())
+
+  @@index([email])
+  @@index([token])
+  @@map("email_verifications")
+}
+
+model PasswordReset {
+  id         String    @id @default(uuid())
+  user_id    String
+  token      String    @unique
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  @@index([user_id])
+  @@index([token])
+  @@map("password_resets")
+}
+
+// ============================================
+// INSTITUTIONS
+// ============================================
+
+model Institution {
+  id            String          @id @default(uuid())
+  name          String
+  slug          String          @unique
+  type          InstitutionType
+  logo          String?
+  description   String?         @db.Text
+  website       String?
+  country       String
+  city          String
+  contact_email String
+  is_verified   Boolean         @default(false)
+  admin_id      String
+  structure     Json?
+  created_at    DateTime        @default(now())
+  updated_at    DateTime        @updatedAt
+
+  // Relations
+  admin           User                    @relation("InstitutionAdmin", fields: [admin_id], references: [id], onDelete: Restrict)
+  memberships     InstitutionMembership[]
+  posts           Post[]
+  categories      InstitutionCategory[]
+  groups          Group[]
+  calendar_events CalendarEvent[]
+  cr_lounge       CRLounge?
+
+  @@index([slug])
+  @@index([admin_id])
+  @@index([name])
+  @@map("institutions")
+}
+
+enum InstitutionType {
+  SCHOOL
+  COLLEGE
+  UNIVERSITY
+  OTHER
+}
+
+model InstitutionCategory {
+  id             String   @id @default(uuid())
+  institution_id String
+  name           String
+  description    String?  @db.Text
+  created_at     DateTime @default(now())
+
+  institution Institution      @relation(fields: [institution_id], references: [id], onDelete: Cascade)
+  members     CategoryMember[]
+
+  @@index([institution_id])
+  @@map("institution_categories")
+}
+
+model CategoryMember {
+  id          String   @id @default(uuid())
+  category_id String
+  user_id     String
+  added_at    DateTime @default(now())
+
+  category InstitutionCategory @relation(fields: [category_id], references: [id], onDelete: Cascade)
+
+  @@unique([category_id, user_id])
+  @@index([category_id])
+  @@index([user_id])
+  @@map("category_members")
+}
+
+// ============================================
+// MEMBERSHIPS
+// ============================================
+
+model InstitutionMembership {
+  id               String           @id @default(uuid())
+  user_id          String
+  institution_id   String
+  status           MembershipStatus @default(PENDING)
+  role             MembershipRole   @default(STUDENT)
+  batch            String?
+  department       String?
+  program          String?
+  student_id       String?
+  enrollment_year  Int?
+  graduation_year  Int?
+  rejection_reason String?
+  verified_at      DateTime?
+  verified_by      String?
+  requested_at     DateTime         @default(now())
+  updated_at       DateTime         @updatedAt
+
+  // Relations
+  user        User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  institution Institution @relation(fields: [institution_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, institution_id])
+  @@index([user_id])
+  @@index([institution_id])
+  @@index([institution_id, status])
+  @@index([institution_id, batch])
+  @@map("institution_memberships")
+}
+
+enum MembershipStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  ALUMNI
+  REVOKED
+}
+
+enum MembershipRole {
+  STUDENT
+  ALUMNI
+  FACULTY
+  STAFF
+  ADMIN
+  CR
+}
+
+// ============================================
+// POSTS & FEED
+// ============================================
+
+model Post {
+  id              String         @id @default(uuid())
+  author_id       String
+  institution_id  String?
+  content         String         @db.Text
+  attachments     String[]
+  visibility      PostVisibility @default(INSTITUTION)
+  is_pinned       Boolean        @default(false)
+  is_announcement Boolean        @default(false)
+  scheduled_at    DateTime?
+  published_at    DateTime?
+  edited_at       DateTime?
+  created_at      DateTime       @default(now())
+  updated_at      DateTime       @updatedAt
+
+  // Relations
+  author      User         @relation("PostAuthor", fields: [author_id], references: [id], onDelete: Cascade)
+  institution Institution? @relation(fields: [institution_id], references: [id], onDelete: Cascade)
+  comments    Comment[]
+  votes       Vote[]
+  poll        Poll?
+
+  @@index([author_id])
+  @@index([institution_id])
+  @@index([institution_id, created_at(sort: Desc)])
+  @@index([created_at(sort: Desc)])
+  @@map("posts")
+}
+
+enum PostVisibility {
+  PUBLIC
+  INSTITUTION
+  FOLLOWERS
+}
+
+model Comment {
+  id         String   @id @default(uuid())
+  post_id    String
+  user_id    String
+  parent_id  String?
+  content    String   @db.Text
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  // Relations
+  post    Post      @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  parent  Comment?  @relation("CommentReplies", fields: [parent_id], references: [id], onDelete: Cascade)
+  replies Comment[] @relation("CommentReplies")
+  votes   Vote[]
+
+  @@index([post_id])
+  @@index([user_id])
+  @@index([post_id, created_at])
+  @@map("comments")
+}
+
+enum VoteType {
+  UPVOTE
+  DOWNVOTE
+}
+
+model Vote {
+  id         String   @id @default(uuid())
+  user_id    String
+  post_id    String?
+  comment_id String?
+  value      VoteType
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  // Relations
+  user    User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  post    Post?    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  comment Comment? @relation(fields: [comment_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, post_id])
+  @@unique([user_id, comment_id])
+  @@index([post_id])
+  @@index([comment_id])
+  @@map("votes")
+}
+
+model Poll {
+  id         String    @id @default(uuid())
+  post_id    String    @unique
+  question   String
+  options    String[]
+  ends_at    DateTime?
+  created_at DateTime  @default(now())
+
+  // Relations
+  post  Post       @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  votes PollVote[]
+
+  @@map("polls")
+}
+
+model PollVote {
+  id           String   @id @default(uuid())
+  poll_id      String
+  user_id      String
+  option_index Int
+  created_at   DateTime @default(now())
+
+  // Relations
+  poll Poll @relation(fields: [poll_id], references: [id], onDelete: Cascade)
+
+  @@unique([poll_id, user_id])
+  @@index([poll_id])
+  @@map("poll_votes")
+}
+
+// ============================================
+// MESSAGING
+// ============================================
+
+model Conversation {
+  id              String   @id @default(uuid())
+  participant1_id String
+  participant2_id String
+  last_message_at DateTime @default(now())
+  created_at      DateTime @default(now())
+
+  // Relations
+  participant1 User      @relation("Participant1", fields: [participant1_id], references: [id], onDelete: Cascade)
+  participant2 User      @relation("Participant2", fields: [participant2_id], references: [id], onDelete: Cascade)
+  messages     Message[]
+
+  @@unique([participant1_id, participant2_id])
+  @@index([participant1_id])
+  @@index([participant2_id])
+  @@index([last_message_at(sort: Desc)])
+  @@map("conversations")
+}
+
+model Message {
+  id              String   @id @default(uuid())
+  conversation_id String
+  sender_id       String
+  receiver_id     String
+  content         String   @db.Text
+  attachments     String[]
+  is_read         Boolean  @default(false)
+  read_at         DateTime?
+  created_at      DateTime @default(now())
+
+  // Relations
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  sender       User         @relation("MessageSender", fields: [sender_id], references: [id], onDelete: Cascade)
+  receiver     User         @relation("MessageReceiver", fields: [receiver_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id])
+  @@index([conversation_id, created_at(sort: Desc)])
+  @@index([sender_id])
+  @@index([receiver_id])
+  @@index([receiver_id, is_read])
+  @@map("messages")
+}
+
+model UserBlock {
+  id         String   @id @default(uuid())
+  blocker_id String
+  blocked_id String
+  reason     String?  @db.Text
+  created_at DateTime @default(now())
+
+  // Relations
+  blocker User @relation("Blocker", fields: [blocker_id], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blocked_id], references: [id], onDelete: Cascade)
+
+  @@unique([blocker_id, blocked_id])
+  @@index([blocker_id])
+  @@index([blocked_id])
+  @@map("user_blocks")
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id           String           @id @default(uuid())
+  user_id      String
+  type         NotificationType
+  title        String
+  content      String           @db.Text
+  related_id   String?
+  related_type String?
+  is_read      Boolean          @default(false)
+  read_at      DateTime?
+  created_at   DateTime         @default(now())
+
+  // Relations
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([user_id, is_read])
+  @@index([user_id, created_at(sort: Desc)])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  MEMBERSHIP_APPROVED
+  MEMBERSHIP_REJECTED
+  MEMBERSHIP_REQUEST
+  NEW_MESSAGE
+  POST_LIKE
+  POST_COMMENT
+  COMMENT_REPLY
+  MENTION
+  ANNOUNCEMENT
+  SYSTEM
+  CR_ASSIGNED
+  CALENDAR_EVENT_CREATED
+  CLASS_CANCELLED
+  CLASS_RESCHEDULED
+  GROUP_ANNOUNCEMENT
+  EVENT_REMINDER
+}
+
+// ============================================
+// WORK EXPERIENCE
+// ============================================
+
+model WorkExperience {
+  id              String         @id @default(uuid())
+  user_id         String
+  company         String
+  position        String
+  employment_type EmploymentType
+  location        String?
+  is_current      Boolean        @default(false)
+  start_date      DateTime
+  end_date        DateTime?
+  description     String?        @db.Text
+  visibility      DataVisibility @default(PUBLIC)
+  created_at      DateTime       @default(now())
+  updated_at      DateTime       @updatedAt
+
+  // Relations
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([user_id, start_date(sort: Desc)])
+  @@map("work_experiences")
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  INTERNSHIP
+  FREELANCE
+  CONTRACT
+}
+
+enum DataVisibility {
+  PUBLIC
+  INSTITUTION
+  PRIVATE
+}
+
+// ============================================
+// FILES & MEDIA
+// ============================================
+
+model File {
+  id            String     @id @default(uuid())
+  uploader_id   String
+  original_name String
+  stored_name   String     @unique
+  file_type     String
+  file_size     Int
+  mime_type     String
+  storage_path  String
+  public_url    String
+  thumbnail_url String?
+  status        FileStatus @default(PENDING)
+  uploaded_at   DateTime   @default(now())
+
+  @@index([uploader_id])
+  @@index([stored_name])
+  @@map("files")
+}
+
+enum FileStatus {
+  PENDING
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
+
+// ============================================
+// CONTENT MODERATION
+// ============================================
+
+model Report {
+  id            String       @id @default(uuid())
+  reporter_id   String
+  reported_type ReportedType
+  reported_id   String
+  reason        String
+  description   String?      @db.Text
+  status        ReportStatus @default(PENDING)
+  reviewed_by   String?
+  reviewed_at   DateTime?
+  action_taken  String?
+  created_at    DateTime     @default(now())
+
+  @@index([reported_type, reported_id])
+  @@index([status])
+  @@index([created_at(sort: Desc)])
+  @@map("reports")
+}
+
+enum ReportedType {
+  USER
+  POST
+  COMMENT
+  MESSAGE
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  DISMISSED
+  ACTION_TAKEN
+}
+
+// ============================================
+// ANALYTICS & TRACKING
+// ============================================
+
+model UserActivity {
+  id         String   @id @default(uuid())
+  user_id    String
+  action     String
+  metadata   Json?
+  ip_address String?
+  user_agent String?
+  created_at DateTime @default(now())
+
+  @@index([user_id])
+  @@index([action])
+  @@index([created_at(sort: Desc)])
+  @@map("user_activities")
+}
+
+model SessionLog {
+  id         String    @id @default(uuid())
+  user_id    String
+  ip_address String
+  user_agent String
+  started_at DateTime  @default(now())
+  ended_at   DateTime?
+
+  @@index([user_id])
+  @@index([started_at(sort: Desc)])
+  @@map("session_logs")
+}
+
+// ============================================
+// GROUPS
+// ============================================
+
+enum GroupMemberRole {
+  MEMBER
+  CR
+}
+
+enum GroupStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+model Group {
+  id             String      @id @default(uuid())
+  institution_id String
+  name           String
+  department     String
+  batch          String
+  status         GroupStatus @default(ACTIVE)
+  cr_user_id     String?
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @updatedAt
+
+  institution     Institution     @relation(fields: [institution_id], references: [id], onDelete: Cascade)
+  cr_user         User?           @relation("GroupCR", fields: [cr_user_id], references: [id], onDelete: SetNull)
+  members         GroupMember[]
+  calendar_events CalendarEvent[]
+  posts           GroupPost[]
+
+  @@unique([institution_id, department, batch])
+  @@index([institution_id])
+  @@index([institution_id, status])
+  @@map("groups")
+}
+
+model GroupMember {
+  id        String          @id @default(uuid())
+  group_id  String
+  user_id   String
+  role      GroupMemberRole @default(MEMBER)
+  joined_at DateTime        @default(now())
+
+  group Group @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([group_id, user_id])
+  @@index([group_id])
+  @@index([user_id])
+  @@index([group_id, role])
+  @@map("group_members")
+}
+
+// ============================================
+// CALENDAR
+// ============================================
+
+enum CalendarEventType {
+  HOLIDAY
+  EXAM_PERIOD
+  UNIVERSITY_EVENT
+  DEADLINE
+  NOTICE
+  CLASS_SCHEDULED
+  CLASS_RESCHEDULED
+  CLASS_CANCELLED
+  ASSIGNMENT_DUE
+  EXAM
+  CUSTOM
+}
+
+enum CalendarEventSource {
+  INSTITUTION
+  GROUP
+}
+
+enum NotificationPriority {
+  NORMAL
+  HIGH
+}
+
+model CalendarEvent {
+  id                    String              @id @default(uuid())
+  title                 String
+  description           String?             @db.Text
+  event_type            CalendarEventType
+  source                CalendarEventSource
+  institution_id        String?
+  group_id              String?
+  created_by            String
+  start_datetime        DateTime
+  end_datetime          DateTime?
+  is_all_day            Boolean             @default(false)
+  is_recurring          Boolean             @default(false)
+  recurrence_rule       String?
+  recurrence_end        DateTime?
+  original_event_id     String?
+  attachment_url        String?
+  attachment_name       String?
+  room_number           String?
+  teacher_name          String?
+  subject_name          String?
+  notification_sent     Boolean             @default(false)
+  notification_priority NotificationPriority @default(NORMAL)
+  created_at            DateTime            @default(now())
+  updated_at            DateTime            @updatedAt
+
+  institution    Institution?   @relation(fields: [institution_id], references: [id], onDelete: Cascade)
+  group          Group?         @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  creator        User           @relation("EventCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  original_event CalendarEvent? @relation("RescheduledFrom", fields: [original_event_id], references: [id], onDelete: SetNull)
+  rescheduled_to CalendarEvent[] @relation("RescheduledFrom")
+
+  @@index([institution_id, start_datetime])
+  @@index([group_id, start_datetime])
+  @@index([created_by])
+  @@index([start_datetime])
+  @@index([event_type])
+  @@map("calendar_events")
+}
+
+// ============================================
+// GROUP POSTS & ANNOUNCEMENTS
+// ============================================
+
+model GroupPost {
+  id              String   @id @default(uuid())
+  group_id        String
+  author_id       String
+  content         String   @db.Text
+  is_announcement Boolean  @default(false)
+  is_pinned       Boolean  @default(false)
+  pin_order       Int?
+  attachments     String[]
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  group    Group           @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  author   User            @relation(fields: [author_id], references: [id], onDelete: Cascade)
+  comments GroupComment[]
+  likes    GroupPostLike[]
+
+  @@index([group_id])
+  @@index([group_id, is_pinned])
+  @@index([group_id, created_at(sort: Desc)])
+  @@map("group_posts")
+}
+
+model GroupComment {
+  id         String   @id @default(uuid())
+  post_id    String
+  user_id    String
+  content    String   @db.Text
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  post GroupPost @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([post_id])
+  @@map("group_comments")
+}
+
+model GroupPostLike {
+  id         String   @id @default(uuid())
+  post_id    String
+  user_id    String
+  created_at DateTime @default(now())
+
+  post GroupPost @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([post_id, user_id])
+  @@index([post_id])
+  @@map("group_post_likes")
+}
+
+// ============================================
+// CR LOUNGE
+// ============================================
+
+model CRLounge {
+  id             String   @id @default(uuid())
+  institution_id String   @unique
+  created_at     DateTime @default(now())
+
+  institution Institution     @relation(fields: [institution_id], references: [id], onDelete: Cascade)
+  messages    CRLoungeMessage[]
+
+  @@map("cr_lounges")
+}
+
+model CRLoungeMessage {
+  id         String   @id @default(uuid())
+  lounge_id  String
+  sender_id  String
+  content    String   @db.Text
+  created_at DateTime @default(now())
+
+  lounge CRLounge @relation(fields: [lounge_id], references: [id], onDelete: Cascade)
+  sender User     @relation(fields: [sender_id], references: [id], onDelete: Cascade)
+
+  @@index([lounge_id])
+  @@index([lounge_id, created_at(sort: Desc)])
+  @@map("cr_lounge_messages")
+}
+
+// ============================================
+// PUSH NOTIFICATIONS
+// ============================================
+
+model PushSubscription {
+  id         String   @id @default(uuid())
+  user_id    String
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  created_at DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("push_subscriptions")
+}
