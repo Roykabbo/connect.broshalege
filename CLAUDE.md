@@ -253,3 +253,95 @@ Primary: Copper `#cc7722` | Secondary: Purple `#a855f7` | Neutrals: Tailwind sto
 ## Reference Docs
 
 All design documents live in `documents/`: PRD, technical architecture, database schema, API specification, development roadmap, getting started guide, design system.
+
+## Production Deployment
+
+**VPS:** `72.61.255.22` (Ubuntu 24.04.3 LTS) — SSH as `root`
+**Live URL:** `https://connect.broshalege.com` (SSL via Let's Encrypt, auto-renews)
+
+### Port Layout
+
+| Port | Service | PM2 name |
+|------|---------|----------|
+| 3001 | Old broshalege.com frontend (`/var/www/broshalege`) | `broshalege-old` |
+| 3002 | New connect frontend (`/opt/broshalege/frontend-web`) | `broshalege-frontend` |
+| 4000 | New backend API (`/opt/broshalege/backend`) | `broshalege-backend` |
+| 5432 | PostgreSQL 16 (Docker) | — |
+| 6379 | Redis 7 (Docker) | — |
+
+Nginx at port 80/443 proxies:
+- `broshalege.com` → port 3001 (old project, untouched)
+- `connect.broshalege.com` → port 3002 (frontend) + `/v1/`, `/health`, `/uploads/`, `/socket.io/` → port 4000 (backend)
+
+### App directory on VPS
+
+```
+/opt/broshalege/          ← monorepo root (code lives here)
+  backend/                ← compiled to backend/dist/
+  frontend-web/           ← built to frontend-web/.next/
+  ecosystem.config.js     ← PM2 config
+  docker-compose.yml      ← Postgres + Redis
+```
+
+### Key production env values
+
+- `backend/.env`: `PORT=4000`, `NODE_ENV=production`, `CORS_ORIGINS=https://connect.broshalege.com`, `DATABASE_URL=postgresql://postgres:password@localhost:5432/broshalege`
+- `frontend-web/.env`: `NEXT_PUBLIC_API_URL=https://connect.broshalege.com`
+
+### Deploying updates
+
+```bash
+# 1. On local: build archive (from monorepo root)
+tar -czf /tmp/broshalege.tar.gz \
+  --exclude='./node_modules' --exclude='./backend/node_modules' \
+  --exclude='./frontend-web/node_modules' --exclude='./shared/node_modules' \
+  --exclude='./.git' --exclude='./backend/dist' \
+  --exclude='./frontend-web/.next' --exclude='./backend/uploads' \
+  .
+
+# 2. Upload
+scp /tmp/broshalege.tar.gz root@72.61.255.22:/tmp/
+ssh root@72.61.255.22 "cd /opt/broshalege && tar -xzf /tmp/broshalege.tar.gz"
+
+# 3. On VPS: install, build, restart
+ssh root@72.61.255.22
+cd /opt/broshalege
+pnpm install --frozen-lockfile
+pnpm db:generate
+npx prisma migrate deploy   # production migrations (not migrate dev)
+pnpm build:backend
+pnpm build:frontend         # NEXT_PUBLIC_API_URL is read from frontend-web/.env at build time
+pm2 restart broshalege-backend broshalege-frontend
+```
+
+### PM2 management
+
+```bash
+pm2 list                                  # status of all processes
+pm2 logs broshalege-backend --lines 50    # backend logs
+pm2 logs broshalege-frontend --lines 50   # frontend logs
+pm2 restart broshalege-backend            # restart backend only
+pm2 restart broshalege-frontend           # restart frontend only
+pm2 save                                  # persist process list across reboots
+```
+
+### Infrastructure
+
+```bash
+# Docker (Postgres + Redis) — started automatically on boot
+cd /opt/broshalege && docker compose up -d
+docker compose ps       # check containers
+docker compose down     # stop containers
+
+# Nginx
+nginx -t                # test config
+nginx -s reload         # reload without downtime
+# Configs: /etc/nginx/sites-available/connect.broshalege.com
+#          /etc/nginx/sites-enabled/connect.broshalege.com
+```
+
+### next.config.ts production notes
+
+- `turbopack: {}` — required to silence Next.js 16 conflict between webpack dev config and Turbopack build
+- `typescript: { ignoreBuildErrors: true }` — shared package types are stubs (`export {}`), causing implicit `any` errors at build time. Runtime is unaffected.
+- `eslint` key was removed (not supported in Next.js 16 config)

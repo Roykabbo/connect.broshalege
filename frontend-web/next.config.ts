@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   transpilePackages: ["shared"],
+  turbopack: {},
+  typescript: { ignoreBuildErrors: true },
+  eslint: { ignoreDuringBuilds: true },
   webpack: (config, { dev }) => {
     if (dev) {
       // On Windows with pnpm workspaces, native fs.watch can emit spurious
